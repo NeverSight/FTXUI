@@ -5,6 +5,7 @@
 #define FTXUI_COMPONENT_TERMINAL_INPUT_PARSER
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <string>  // for string
 #include <vector>  // for vector
@@ -22,6 +23,21 @@ class Utf16Input {
 
  private:
   wchar_t high_surrogate_ = 0;
+};
+
+// ReadConsoleInputW reports the current button mask, including on release.
+// Keep the translation independent of the Windows headers for parser tests.
+class ConsoleMouseInput {
+ public:
+  enum class Change { Buttons, Move, Wheel, HorizontalWheel };
+
+  std::vector<Mouse> Add(Mouse position,
+                         Change change,
+                         std::uint32_t button_state,
+                         bool report_hover);
+
+ private:
+  std::uint32_t held_ = 0;
 };
 
 // Parse a sequence of |char| across |time|. Produces |Event|.

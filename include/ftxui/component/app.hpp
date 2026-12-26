@@ -82,6 +82,12 @@ class FTXUI_EXPORT(COMPONENT) App : public Screen {
   /// @note This must be called before calling `App::Loop`.
   void TrackMouse(bool enable = true);
 
+  /// @brief Report pointer movement when no mouse button is held.
+  /// @note Enabled by default. Disable before Loop() to receive clicks,
+  ///       wheel events and drags without waking up on every pointer move.
+  /// @note Has no effect if TrackMouse(false) was called.
+  void TrackMouseHover(bool enable = true);
+
   /// @brief Enable or disable automatic piped input handling.
   /// When enabled, FTXUI will detect piped input and redirect stdin from
   /// /dev/tty for keyboard input, allowing applications to read piped data

@@ -114,6 +114,56 @@ std::wstring Utf16Input::Add(wchar_t unit) {
   return text;
 }
 
+std::vector<Mouse> ConsoleMouseInput::Add(Mouse mouse,
+                                          Change change,
+                                          std::uint32_t button_state,
+                                          bool report_hover) {
+  // MOUSE_EVENT_RECORD stores a signed wheel delta in the upper word.
+  if (change == Change::Wheel || change == Change::HorizontalWheel) {
+    const auto delta = button_state >> 16;
+    if (delta == 0) {
+      return {};
+    }
+    const bool positive = delta < 0x8000;
+    mouse.button = change == Change::HorizontalWheel
+                       ? (positive ? Mouse::WheelRight : Mouse::WheelLeft)
+                       : (positive ? Mouse::WheelUp : Mouse::WheelDown);
+    mouse.motion = Mouse::Pressed;
+    return {mouse};
+  }
+
+  // Bits 0, 1 and 2 correspond to left, right and middle respectively.
+  constexpr Mouse::Button buttons[] = {Mouse::Left, Mouse::Right,
+                                       Mouse::Middle};
+  const auto held = button_state & 7u;
+  const auto changed = std::exchange(held_, held) ^ held;
+  if (change == Change::Move) {
+    if (!held && !report_hover) {
+      return {};
+    }
+    mouse.button = Mouse::None;
+    mouse.motion = Mouse::Moved;
+    for (unsigned i = 0; i < 3; ++i) {
+      if (held & (1u << i)) {
+        mouse.button = buttons[i];
+        break;
+      }
+    }
+    return {mouse};
+  }
+
+  std::vector<Mouse> events;
+  for (unsigned i = 0; i < 3; ++i) {
+    const auto mask = 1u << i;
+    if (changed & mask) {
+      mouse.button = buttons[i];
+      mouse.motion = (held & mask) ? Mouse::Pressed : Mouse::Released;
+      events.push_back(mouse);
+    }
+  }
+  return events;
+}
+
 TerminalInputParser::TerminalInputParser(std::function<void(Event)> out)
     : out_(std::move(out)) {}
 

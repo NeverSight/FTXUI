@@ -133,6 +133,76 @@ TEST(Event, ConsoleSurrogatesAcrossReads) {
   EXPECT_EQ(input.Add(low), std::wstring({high, low}));
 }
 
+TEST(Event, ConsoleMousePressDragRelease) {
+  ConsoleMouseInput input;
+  using Change = ConsoleMouseInput::Change;
+  Mouse at;
+  at.x = 17;
+  at.y = 23;
+  at.control = true;
+  EXPECT_TRUE(input.Add(at, Change::Move, 0, false).empty());
+  auto events = input.Add(at, Change::Buttons, 1, false);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].button, Mouse::Left);
+  EXPECT_EQ(events[0].motion, Mouse::Pressed);
+  EXPECT_TRUE(events[0].control);
+  EXPECT_EQ(events[0].x, 17);
+  ++at.y;
+  events = input.Add(at, Change::Move, 1, false);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].motion, Mouse::Moved);
+  EXPECT_EQ(events[0].button, Mouse::Left);
+  EXPECT_EQ(events[0].y, 24);
+  events = input.Add(at, Change::Buttons, 0, false);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].button, Mouse::Left);
+  EXPECT_EQ(events[0].motion, Mouse::Released);
+  EXPECT_TRUE(input.Add(at, Change::Buttons, 0, false).empty());
+  events = input.Add(at, Change::Move, 0, true);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].button, Mouse::None);
+  EXPECT_EQ(events[0].motion, Mouse::Moved);
+}
+
+TEST(Event, ConsoleMouseMultipleButtons) {
+  ConsoleMouseInput input;
+  using Change = ConsoleMouseInput::Change;
+  auto events = input.Add({}, Change::Buttons, 2, true);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].button, Mouse::Right);
+  events = input.Add({}, Change::Buttons, 6, true);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].button, Mouse::Middle);
+  EXPECT_EQ(events[0].motion, Mouse::Pressed);
+  events = input.Add({}, Change::Buttons, 0, true);
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[0].button, Mouse::Right);
+  EXPECT_EQ(events[1].button, Mouse::Middle);
+  EXPECT_EQ(events[0].motion, Mouse::Released);
+  EXPECT_EQ(events[1].motion, Mouse::Released);
+}
+
+TEST(Event, ConsoleMouseWheelsDoNotReleaseButtons) {
+  ConsoleMouseInput input;
+  using Change = ConsoleMouseInput::Change;
+  input.Add({}, Change::Buttons, 1, false);
+  const auto wheel = [&](Change change, unsigned state, Mouse::Button button) {
+    const auto events = input.Add({}, change, state, false);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].button, button);
+    EXPECT_EQ(events[0].motion, Mouse::Pressed);
+  };
+  wheel(Change::Wheel, 0x00780001, Mouse::WheelUp);
+  wheel(Change::Wheel, 0xff880001, Mouse::WheelDown);
+  wheel(Change::HorizontalWheel, 0x00780001, Mouse::WheelRight);
+  wheel(Change::HorizontalWheel, 0xff880001, Mouse::WheelLeft);
+  EXPECT_TRUE(input.Add({}, Change::Wheel, 1, false).empty());
+  const auto events = input.Add({}, Change::Buttons, 0, false);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].motion, Mouse::Released);
+  EXPECT_EQ(events[0].button, Mouse::Left);
+}
+
 TEST(Event, EscapeFast) {
   std::vector<Event> received_events;
   auto parser = TerminalInputParser(

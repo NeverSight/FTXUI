@@ -232,6 +232,24 @@ TEST(App, CtrlC_NotForced) {
   std::signal(SIGABRT, old_abrt_handler);
 }
 
+#if defined(__unix__)
+TEST(App, MouseDragWithoutHover) {
+  std::string output;
+  {
+    auto capture = StdCapture(&output);
+    auto screen = App::FixedSize(2, 2);
+    screen.TrackMouseHover(false);
+    auto component = Renderer([] { return text("AB"); });
+    Loop loop(&screen, component);
+    loop.RunOnce();
+  }
+  EXPECT_NE(output.find("\x1B[?1002h"), std::string::npos);
+  EXPECT_NE(output.find("\x1B[?1002l"), std::string::npos);
+  EXPECT_NE(output.find("\x1B[?1006h"), std::string::npos);
+  EXPECT_EQ(output.find("\x1B[?1003h"), std::string::npos);
+}
+#endif
+
 // Regression test for:
 // https://github.com/ArthurSonzogni/FTXUI/pull/1064/files
 TEST(App, FixedSizeInitialFrame) {

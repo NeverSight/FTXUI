@@ -119,6 +119,7 @@ struct App::Internal {
   const bool use_alternative_screen_;
 
   bool track_mouse_ = true;
+  bool track_mouse_hover_ = true;
 
   std::string set_cursor_position_;
   std::string reset_cursor_position_;
@@ -198,6 +199,7 @@ struct App::Internal {
   TerminalInputParser terminal_input_parser;
 #if defined(_WIN32)
   Utf16Input utf16_input;
+  ConsoleMouseInput mouse_input;
 #endif
   task::TaskRunner task_runner;
   std::chrono::time_point<std::chrono::steady_clock> last_char_time =
@@ -658,6 +660,12 @@ void App::Internal::Install() {
   in_mode &= ~enable_line_input;
   in_mode |= enable_virtual_terminal_input;
   in_mode |= enable_window_input;
+  if (track_mouse_) {
+    // The saved console mode (including Quick Edit) is restored on exit.
+    in_mode |= ENABLE_EXTENDED_FLAGS | ENABLE_MOUSE_INPUT;
+    in_mode &= ~static_cast<DWORD>(ENABLE_QUICK_EDIT_MODE);
+    mouse_input = {};
+  }
 
   SetConsoleMode(stdin_handle, in_mode);
   SetConsoleMode(stdout_handle, out_mode);
@@ -730,7 +738,8 @@ void App::Internal::Install() {
 
   if (track_mouse_) {
     enable({DECMode::kMouseVt200});
-    enable({DECMode::kMouseAnyEvent});
+    enable({track_mouse_hover_ ? DECMode::kMouseAnyEvent
+                               : DECMode::kMouseBtnEventMouse});
     enable({DECMode::kMouseUrxvtMode});
     enable({DECMode::kMouseSgrExtMode});
   }
@@ -1427,6 +1436,8 @@ size_t App::Internal::FetchTerminalEvents() {
 
   const auto records = get_input_records();
   bool received_input = false;
+  bool have_origin = false;
+  COORD origin{};
 
   // Convert the input events to FTXUI events.
   // For each event, we call the terminal input parser to convert it to
@@ -1448,9 +1459,49 @@ size_t App::Internal::FetchTerminalEvents() {
       case WINDOW_BUFFER_SIZE_EVENT:
         public_->Post(Event::Special({0}));
         break;
+      case MOUSE_EVENT: {
+        if (!track_mouse_) {
+          break;
+        }
+        const auto& record = r.Event.MouseEvent;
+        using Change = ConsoleMouseInput::Change;
+        auto change = Change::Buttons;
+        switch (record.dwEventFlags) {
+          case MOUSE_MOVED:
+            change = Change::Move;
+            break;
+          case MOUSE_WHEELED:
+            change = Change::Wheel;
+            break;
+          case MOUSE_HWHEELED:
+            change = Change::HorizontalWheel;
+            break;
+        }
+        Mouse mouse;
+        const auto keys = record.dwControlKeyState;
+        mouse.shift = (keys & SHIFT_PRESSED) != 0;
+        mouse.control = (keys & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) != 0;
+        mouse.meta = (keys & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED)) != 0;
+        for (auto event : mouse_input.Add(mouse, change, record.dwButtonState,
+                                          track_mouse_hover_)) {
+          // Window positions are one-based in the VT parser, while console
+          // input is zero-based and relative to the entire screen buffer.
+          if (!have_origin) {
+            CONSOLE_SCREEN_BUFFER_INFO info{};
+            if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE),
+                                           &info)) {
+              origin = {info.srWindow.Left, info.srWindow.Top};
+            }
+            have_origin = true;
+          }
+          event.x = record.dwMousePosition.X - origin.X + 1;
+          event.y = record.dwMousePosition.Y - origin.Y + 1;
+          public_->Post(Event::Mouse({}, event));
+        }
+        break;
+      }
       case MENU_EVENT:
       case FOCUS_EVENT:
-      case MOUSE_EVENT:
         // TODO(mauve): Implement later.
         break;
     }
@@ -1586,6 +1637,10 @@ App App::TerminalOutput() {
 
 void App::TrackMouse(bool enable) {
   internal_->track_mouse_ = enable;
+}
+
+void App::TrackMouseHover(bool enable) {
+  internal_->track_mouse_hover_ = enable;
 }
 
 void App::HandlePipedInput(bool enable) {
