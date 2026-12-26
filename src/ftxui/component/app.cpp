@@ -37,6 +37,7 @@
 #include "ftxui/dom/elements.hpp"                     // for Dimension::Fit
 #include "ftxui/dom/node.hpp"                         // for Node, Render
 #include "ftxui/screen/cell.hpp"                      // for Cell
+#include "ftxui/screen/string.hpp"                    // for to_string
 #include "ftxui/screen/terminal.hpp"                  // for Dimensions, Size
 #include "ftxui/screen/util.hpp"                      // for util::clamp
 #include "ftxui/util/autoreset.hpp"                   // for AutoReset
@@ -195,6 +196,9 @@ struct App::Internal {
 
   // Pre-existing in Internal:
   TerminalInputParser terminal_input_parser;
+#if defined(_WIN32)
+  Utf16Input utf16_input;
+#endif
   task::TaskRunner task_runner;
   std::chrono::time_point<std::chrono::steady_clock> last_char_time =
       std::chrono::steady_clock::now();
@@ -1413,8 +1417,8 @@ size_t App::Internal::FetchTerminalEvents() {
     // Read the input events.
     std::vector<INPUT_RECORD> records(number_of_events);
     DWORD number_of_events_read = 0;
-    if (!ReadConsoleInput(console, records.data(), (DWORD)records.size(),
-                          &number_of_events_read)) {
+    if (!ReadConsoleInputW(console, records.data(), (DWORD)records.size(),
+                           &number_of_events_read)) {
       return std::vector<INPUT_RECORD>();
     }
     records.resize(number_of_events_read);
@@ -1427,7 +1431,6 @@ size_t App::Internal::FetchTerminalEvents() {
   // Convert the input events to FTXUI events.
   // For each event, we call the terminal input parser to convert it to
   // Event.
-  std::wstring wstring;
   for (const auto& r : records) {
     switch (r.EventType) {
       case KEY_EVENT: {
@@ -1436,17 +1439,11 @@ size_t App::Internal::FetchTerminalEvents() {
         if (key_event.bKeyDown == FALSE) {
           continue;
         }
-        const wchar_t wc = key_event.uChar.UnicodeChar;
-        wstring += wc;
-        if (wc >= 0xd800 && wc <= 0xdbff) {
-          // Wait for the Low Surrogate to arrive in the next record.
-          continue;
+        received_input = true;
+        const auto text = utf16_input.Add(key_event.uChar.UnicodeChar);
+        for (char byte : to_string(text)) {
+          terminal_input_parser.Add(byte);
         }
-        for (auto it : to_string(wstring)) {
-          terminal_input_parser.Add(it);
-          received_input = true;
-        }
-        wstring.clear();
       } break;
       case WINDOW_BUFFER_SIZE_EVENT:
         public_->Post(Event::Special({0}));

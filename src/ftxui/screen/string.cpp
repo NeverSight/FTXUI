@@ -284,8 +284,8 @@ bool IsControl(uint32_t ucs) {
     return true;
   }
   if (ucs < 32) {  // NOLINT
-    const uint32_t LINE_FEED = 10;
-    return ucs != LINE_FEED;
+    // Newlines and tabs each occupy one editable position in an input.
+    return ucs != '\n' && ucs != '\t';
   }
   if (ucs >= 0x7f && ucs < 0xa0) {  // NOLINT
     return true;
@@ -392,7 +392,9 @@ std::vector<std::string> Utf8ToGlyphs(std::string_view input) {
       continue;
     }
 
-    const auto append = input.substr(start, end - start);
+    // Keep the tab byte in the model but never send it as a terminal command.
+    const auto append = codepoint == '\t' ? std::string_view("⇥")
+                                          : input.substr(start, end - start);
     start = end;
 
     // Ignore control characters.

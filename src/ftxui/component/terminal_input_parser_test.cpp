@@ -6,6 +6,7 @@
 #include <functional>                 // for function
 #include <initializer_list>           // for initializer_list
 #include <memory>                     // for allocator, unique_ptr
+#include <string_view>
 #include <vector>                     // for vector
 
 #include "ftxui/component/event.hpp"  // for Event, Event::Return, Event::ArrowDown, Event::ArrowLeft, Event::ArrowRight, Event::ArrowUp, Event::Backspace, Event::End, Event::Home, Event::Custom, Event::Delete, Event::F1, Event::F10, Event::F11, Event::F12, Event::F2, Event::F3, Event::F4, Event::F5, Event::F6, Event::F7, Event::F8, Event::F9, Event::PageDown, Event::PageUp, Event::Tab, Event::TabReverse, Event::Escape
@@ -99,6 +100,37 @@ TEST(Event, UTF8CharacterSplitAcrossPolls) {
   ASSERT_EQ(1u, received_events.size());
   ASSERT_TRUE(received_events[0].is_character());
   EXPECT_EQ("\xC3\xA9", received_events[0].character());
+}
+
+TEST(Event, BracketedPasteKeepsCarriageReturns) {
+  std::vector<Event> events;
+  TerminalInputParser parser(
+      [&](Event event) { events.push_back(std::move(event)); });
+  for (char c : std::string_view("\r\x1B[200~\r\n\r\r\t\x1B[201~\r")) {
+    parser.Add(c);
+  }
+
+  // Only the client can tell CRLF from two intentional line breaks.
+  EXPECT_EQ(events, std::vector<Event>(
+                        {Event::Return, Event::Special("\x1B[200~"),
+                         Event::Special("\r"), Event::Return,
+                         Event::Special("\r"), Event::Special("\r"), Event::Tab,
+                         Event::Special("\x1B[201~"), Event::Return}));
+}
+
+TEST(Event, ConsoleSurrogatesAcrossReads) {
+  Utf16Input input;
+  constexpr wchar_t high = 0xd83d;
+  constexpr wchar_t low = 0xde80;
+  EXPECT_TRUE(input.Add(high).empty());
+  EXPECT_EQ(input.Add(low), std::wstring({high, low}));
+  EXPECT_EQ(input.Add(L'中'), L"中");
+  EXPECT_EQ(input.Add(low), L"\ufffd");
+  EXPECT_TRUE(input.Add(high).empty());
+  EXPECT_EQ(input.Add(L'\r'), L"\ufffd\r");
+  EXPECT_TRUE(input.Add(high).empty());
+  EXPECT_EQ(input.Add(high), L"\ufffd");
+  EXPECT_EQ(input.Add(low), std::wstring({high, low}));
 }
 
 TEST(Event, EscapeFast) {

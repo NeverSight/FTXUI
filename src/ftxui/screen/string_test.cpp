@@ -94,6 +94,17 @@ TEST(StringTest, Utf8ToGlyphs) {
             T({"\u1112\u1161\u11AB", "", "a"}));
 }
 
+TEST(StringTest, TabIsOneEditableCell) {
+  const std::string input = "甲\t乙";
+  EXPECT_EQ(5, string_width(input));
+  EXPECT_EQ(3, GlyphCount(input));
+  EXPECT_EQ(4u, GlyphNext(input, 3));
+  EXPECT_EQ(3u, GlyphPrevious(input, 4));
+  EXPECT_EQ(CellToGlyphIndex(input), std::vector<int>({0, 0, 1, 2, 2}));
+  EXPECT_EQ(Utf8ToGlyphs(input),
+            std::vector<std::string>({"甲", "", "⇥", "乙", ""}));
+}
+
 TEST(StringTest, GlyphCount) {
   // Basic:
   EXPECT_EQ(GlyphCount(""), 0);

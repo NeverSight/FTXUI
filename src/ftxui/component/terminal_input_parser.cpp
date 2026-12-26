@@ -96,6 +96,24 @@ const std::map<std::string, std::string> g_uniformize = {
     {"\x1B[X", "\x1B[24~"},  // F12
 };
 
+std::wstring Utf16Input::Add(wchar_t unit) {
+  const wchar_t high = std::exchange(high_surrogate_, 0);
+  if (unit >= 0xdc00 && unit <= 0xdfff) {
+    return high ? std::wstring{high, unit} : L"\ufffd";
+  }
+
+  std::wstring text;
+  if (high) {
+    text += L'\ufffd';
+  }
+  if (unit >= 0xd800 && unit <= 0xdbff) {
+    high_surrogate_ = unit;
+  } else {
+    text += unit;
+  }
+  return text;
+}
+
 TerminalInputParser::TerminalInputParser(std::function<void(Event)> out)
     : out_(std::move(out)) {}
 
@@ -150,9 +168,16 @@ void TerminalInputParser::Send(TerminalInputParser::Output output) {
       return;
 
     case SPECIAL: {
-      auto it = g_uniformize.find(pending_);
-      if (it != g_uniformize.end()) {
-        pending_ = it->second;
+      // Preserve CR inside a paste so clients can distinguish CRLF from LF LF.
+      if (pending_ == "\x1b[200~") {
+        bracketed_paste_ = true;
+      } else if (pending_ == "\x1b[201~") {
+        bracketed_paste_ = false;
+      } else if (!bracketed_paste_ || pending_ != "\r") {
+        const auto it = g_uniformize.find(pending_);
+        if (it != g_uniformize.end()) {
+          pending_ = it->second;
+        }
       }
       out_(Event::Special(std::move(pending_)));
       pending_.clear();

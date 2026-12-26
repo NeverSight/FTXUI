@@ -14,6 +14,16 @@
 namespace ftxui {
 struct Event;
 
+// ReadConsoleInputW can split a surrogate pair across two batches of records.
+// Return only complete UTF-16 sequences to the terminal's UTF-8 converter.
+class Utf16Input {
+ public:
+  std::wstring Add(wchar_t unit);
+
+ private:
+  wchar_t high_surrogate_ = 0;
+};
+
 // Parse a sequence of |char| across |time|. Produces |Event|.
 class TerminalInputParser {
  public:
@@ -90,6 +100,7 @@ class TerminalInputParser {
   std::function<void(Event)> out_;
   int position_ = -1;
   std::string pending_;
+  bool bracketed_paste_ = false;
 };
 
 }  // namespace ftxui
