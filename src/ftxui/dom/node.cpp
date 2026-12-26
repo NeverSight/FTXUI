@@ -130,10 +130,10 @@ void Render(Screen& screen, Node* node, Selection& selection) {
     node->Select(selection);
   }
 
-  bool use_cursor = node->requirement().focused.enabled;
+  const auto& focused = node->requirement().focused;
+  bool use_cursor = focused.enabled;
   if (!Terminal::GetQuirks().CursorHiding() &&
-      node->requirement().focused.cursor_shape ==
-          Screen::Cursor::Shape::Hidden) {
+      focused.cursor_shape == Screen::Cursor::Shape::Hidden) {
     // Setting the cursor to the right position allow folks using CJK (China,
     // Japanese, Korean, ...) characters to see their [input method editor]
     // displayed at the right location. See [issue].
@@ -154,11 +154,14 @@ void Render(Screen& screen, Node* node, Selection& selection) {
     use_cursor = false;
   }
 
-  if (use_cursor) {
+  // A clipped focus (e.g. an empty caret after the last column) would
+  // otherwise produce negative relative cursor movements in the terminal.
+  if (use_cursor &&
+      box.Contain(focused.node->box_.x_min, focused.node->box_.y_min)) {
     screen.SetCursor(Screen::Cursor{
-        node->requirement().focused.node->box_.x_min,
-        node->requirement().focused.node->box_.y_min,
-        node->requirement().focused.cursor_shape,
+        focused.node->box_.x_min,
+        focused.node->box_.y_min,
+        focused.cursor_shape,
     });
   } else {
     screen.SetCursor(Screen::Cursor{

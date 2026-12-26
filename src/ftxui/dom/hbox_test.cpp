@@ -17,6 +17,22 @@
 // NOLINTBEGIN
 namespace ftxui {
 
+TEST(HBoxTest, CursorAfterLastCharacter) {
+  auto row = hbox({text("abc"), text("") | focusCursorBarBlinking});
+
+  Screen clipped(3, 2);
+  Render(clipped, row);
+  EXPECT_EQ(2, clipped.cursor().x);
+  EXPECT_EQ(1, clipped.cursor().y);
+  EXPECT_EQ(Screen::Cursor::Hidden, clipped.cursor().shape);
+
+  Screen visible(4, 2);
+  Render(visible, row);
+  EXPECT_EQ(3, visible.cursor().x);
+  EXPECT_EQ(0, visible.cursor().y);
+  EXPECT_EQ(Screen::Cursor::BarBlinking, visible.cursor().shape);
+}
+
 TEST(HBoxTest, NoFlex_NoFlex_NoFlex) {
   auto root = hbox({
       text("012"),
